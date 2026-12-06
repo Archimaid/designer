@@ -25,6 +25,14 @@ On a phone the canvas fills the screen with a Canvas | Text switch at the top. V
 
 Nesting new elements inside containers and moving elements between containers are not built yet; edit the text for those. Long-form relationships keep their type; change it in the text.
 
+## Repository Inspector
+
+Open **Repository Inspector** from the arrow beside the diagram name. Paste a public GitHub repository URL, or use the prefilled [demo repository](https://github.com/Archimaid/archimaid-demo), then select a file from the tree. The tree shows the root `archimaid.json` and the model and view paths it selects, or `model/` and `views/` when it selects none or there is no manifest; a manifest that cannot be read is reported above the tree. Matching URLs load automatically after a short pause; a checkmark confirms that the public repository loaded and contains files. Closing and reopening the inspector shows the same repository again without asking GitHub, which allows 60 requests an hour without a login.
+
+View files render against their shared repository model. Model files preview the elements and relationships they define, with the elements their relationships connect. Standalone diagrams render directly, and other supported text files open as read-only source. Select an element on the canvas to read its custom properties in the existing details panel.
+
+Repository-root URLs load the default branch; GitHub `/tree/<branch>` URLs load that branch instead. The full suffix after `/tree/` names the branch, including any slashes; subfolder URLs are not supported. All files are pinned to the same commit. It is read-only: closing it restores your local diagram and undo history, and a diagram pasted or dropped while it is open is refused rather than replacing yours. GitHub login is not required. Private repositories and repository editing are outside this first version. GitHub API limits, oversized files and invalid sources are reported in the panel.
+
 ## Development
 
 The designer needs `layout custom`, which archimaid has since 0.2.0, and installs `archimaid` from npm.
@@ -36,6 +44,8 @@ npm test
 npm run build
 npm run og
 ```
+
+Browser regression checks run with `node --test test/browser/*.test.mjs` and require Playwright’s Chromium (`npx playwright install chromium`). They start their own local server and use fixed GitHub responses.
 
 `npm run og` renders `public/og.png`, the social preview, from the built designer with Playwright; run it after changing the starter diagram or the look, and commit the image. It needs Playwright's Chromium (`npx playwright install chromium`).
 

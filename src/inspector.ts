@@ -40,6 +40,19 @@ export function renderElementInspector(element: ArchiMateElement, model: ArchiMa
   // A field being typed in keeps its text until it is saved.
   if (document.activeElement !== ui.fieldName) ui.fieldName.value = element.name;
   if (document.activeElement !== ui.fieldDescription) ui.fieldDescription.value = readDescription(source, element.id);
+  const properties = Object.entries(element.properties ?? {}).sort(([left], [right]) => left.localeCompare(right));
+  ui.propertiesSection.hidden = properties.length === 0;
+  ui.propertiesList.replaceChildren(
+    ...properties.map(([key, value]) => {
+      const row = document.createElement('div');
+      const name = document.createElement('dt');
+      const content = document.createElement('dd');
+      name.textContent = key;
+      content.textContent = value === '' ? '""' : String(value);
+      row.append(name, content);
+      return row;
+    }),
+  );
   const rows = model.relationships
     .filter((relationship) => relationship.source === element.id || relationship.target === element.id)
     .map((relationship) => relationRow(model, element.id, relationship));

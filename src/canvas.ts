@@ -282,6 +282,19 @@ export class DiagramCanvas {
     return relationship ? { kind: 'relationship', id: relationship } : undefined;
   }
 
+  clear(): void {
+    this.cancel();
+    this.svg?.remove();
+    this.svg = undefined;
+    this.boxes.clear();
+    this.headers.clear();
+    this.edges.clear();
+    this.notes.clear();
+    this.selection = [];
+    this.selectedRelationship = null;
+    this.drawSelection();
+  }
+
   setSvg(markup: string): void {
     const holder = document.createElement('div');
     holder.innerHTML = markup;

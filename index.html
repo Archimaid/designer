@@ -74,14 +74,21 @@
 
     <input class="visually-hidden" type="file" id="file-input" accept=".mmd,.mermaid,.txt,text/plain" tabindex="-1" />
 
-    <section class="float empty-state" id="empty-state" aria-labelledby="empty-title">
+    <section
+      class="float empty-state"
+      id="empty-state"
+      aria-labelledby="empty-title"
+      aria-describedby="empty-description"
+    >
       <svg class="empty-art" viewBox="0 0 120 120" aria-hidden="true">
         <rect x="34" y="14" width="74" height="26" rx="9" fill="#faf087" stroke="#17171c" stroke-width="5" />
         <rect x="23" y="47" width="74" height="26" rx="9" fill="#b8e7fc" stroke="#17171c" stroke-width="5" />
         <rect x="12" y="80" width="74" height="26" rx="9" fill="#d6f8b8" stroke="#17171c" stroke-width="5" />
       </svg>
       <h2 id="empty-title">Open a diagram</h2>
-      <p>Drop a <code>.mmd</code> file anywhere, paste its text with <kbd>⌘V</kbd>, or choose a file.</p>
+      <p id="empty-description">
+        Drop a <code>.mmd</code> file anywhere, paste its text with <kbd>⌘V</kbd>, or choose a file.
+      </p>
       <div class="empty-actions">
         <button class="btn btn-dark" type="button" id="empty-choose">Choose file</button>
         <button class="btn" type="button" id="empty-paste">Paste</button>
@@ -144,6 +151,13 @@
                 <path d="M5 20h14" />
               </svg>
               Open .mmd file…
+            </button>
+            <button type="button" role="menuitem" id="repository-open">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3z" />
+                <path d="M3 11h18" />
+              </svg>
+              Repository Inspector
             </button>
             <p class="menu-label" role="presentation">Examples</p>
             <div id="example-items" role="none"></div>
@@ -364,6 +378,79 @@
       <div id="rail-groups" style="display: contents"></div>
     </nav>
 
+    <button
+      class="float repository-files-toggle btn"
+      type="button"
+      id="repository-files-toggle"
+      aria-controls="repository-panel"
+      aria-expanded="true"
+      hidden
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3z" />
+        <path d="M3 11h18" />
+      </svg>
+      Files
+    </button>
+
+    <aside class="float repository-panel" id="repository-panel" aria-labelledby="repository-heading" hidden>
+      <div class="repository-heading">
+        <div>
+          <h2 id="repository-heading">Repository Inspector</h2>
+          <span class="repository-readonly">Read only</span>
+        </div>
+        <button
+          class="icon-btn small"
+          type="button"
+          id="repository-close"
+          aria-label="Close Repository Inspector"
+          data-tip="Back to your diagram"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <form class="repository-form" id="repository-form">
+        <div class="field">
+          <label for="repository-url">Public GitHub repository</label>
+          <div class="repository-url-field">
+            <input
+              class="input"
+              id="repository-url"
+              type="url"
+              placeholder="https://github.com/owner/repository"
+              required
+              autocomplete="url"
+              spellcheck="false"
+            />
+            <span
+              class="repository-verified"
+              id="repository-verified"
+              role="img"
+              aria-label="Repository loaded"
+              title="Valid repository with files"
+              hidden
+            >
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
+            </span>
+          </div>
+        </div>
+      </form>
+      <p class="repository-message" id="repository-message" role="status" aria-live="polite" hidden></p>
+      <div class="repository-location" id="repository-location" hidden>
+        <strong id="repository-name"></strong>
+        <span class="repository-revision" id="repository-revision"></span>
+      </div>
+      <nav class="repository-tree" id="repository-tree" aria-label="Repository files"></nav>
+    </aside>
+
+    <section class="float repository-source" id="repository-source" aria-labelledby="repository-source-name" hidden>
+      <div class="repository-source-head">
+        <h2 id="repository-source-name"></h2>
+        <span class="repository-readonly">Read only</span>
+      </div>
+      <pre id="repository-source-text" tabindex="0"></pre>
+    </section>
+
     <aside class="float inspector panel-anim slide-right is-hidden" id="inspector" aria-label="Selected element">
       <div class="inspector-head">
         <span class="tile-icon" id="inspector-icon"></span>
@@ -379,6 +466,10 @@
       </div>
       <label class="field">Name<input class="input" id="field-name" autocomplete="off" /></label>
       <label class="field">Description<textarea class="input" id="field-description" rows="3"></textarea></label>
+      <section class="section inspector-properties" id="properties-section" aria-labelledby="properties-heading" hidden>
+        <h3 id="properties-heading">Properties</h3>
+        <dl class="property-list" id="properties-list"></dl>
+      </section>
       <details class="disclosure" id="relations-section" hidden>
         <summary>
           Relationships<span class="disclosure-count" id="relations-count"></span>
