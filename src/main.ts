@@ -77,8 +77,8 @@ import { STAR_REQUEST_MS, starRequest } from './star-request.ts';
 import { readStored, writeStored } from './storage.ts';
 import {
   DEFAULT_REPOSITORY_URL,
-  isPublicRepositoryUrl,
   loadPublicRepository,
+  publicRepositoryUrl,
   type PublicRepository,
 } from './repository.ts';
 import { createRepositoryPanel } from './repository-panel.ts';
@@ -88,6 +88,8 @@ const titleKey = 'archimaid.designer.title';
 const collapsedKey = 'archimaid.designer.palette-collapsed';
 const groupsKey = 'archimaid.designer.open-groups';
 const textEditDelayMs = 300;
+// Long enough that a URL being typed does not spend GitHub's hourly request limit on its partial names.
+const repositoryTypingDelayMs = 800;
 
 let detailsOpen = false;
 
@@ -867,12 +869,27 @@ function openRepositoryInspector(): void {
   clearRepositoryPreview();
   showTitle('Repository Inspector');
   repositoryPanel.show();
-  void openRepository(repositoryUrl);
+  // GitHub allows 60 API requests an hour without a login, so a repository loaded earlier is shown again as it was.
+  if (repository) showRepository(repository);
+  else void openRepository(repositoryUrl);
+}
+
+function showRepository(loaded: PublicRepository): void {
+  repositoryPanel.setRepository(loaded);
+  repositoryPanel.setMessage(
+    loaded.manifestProblem ? `${loaded.manifestProblem}\nModel and view files cannot be opened until it is fixed.` : '',
+    loaded.manifestProblem !== undefined,
+  );
+  repositoryPanel.setEmpty(true);
+  showTitle(loaded.name);
 }
 
 function scheduleRepository(url: string): void {
   clearTimeout(repositoryInputTimer);
   if (!repositoryActive) return;
+  const canonical = publicRepositoryUrl(url);
+  // Editing the URL back to the repository already shown, or submitting it again, needs no request.
+  if (repository && canonical === repository.url) return;
   repositoryRequest?.abort();
   repositoryFileRequest?.abort();
   repository = undefined;
@@ -881,12 +898,12 @@ function scheduleRepository(url: string): void {
   repositoryPanel.hideSource();
   clearRepositoryPreview();
   showTitle('Repository Inspector');
-  if (!isPublicRepositoryUrl(url)) {
+  if (canonical === undefined) {
     repositoryPanel.setMessage('Enter a public GitHub repository or branch URL.');
     return;
   }
   repositoryPanel.setMessage('Loading repository…');
-  repositoryInputTimer = window.setTimeout(() => void openRepository(url), 400);
+  repositoryInputTimer = window.setTimeout(() => void openRepository(url), repositoryTypingDelayMs);
 }
 
 async function openRepository(url: string): Promise<void> {
@@ -906,14 +923,11 @@ async function openRepository(url: string): Promise<void> {
     const loaded = await loadPublicRepository(url, { signal: request.signal });
     if (request.signal.aborted || !repositoryActive || repositoryRequest !== request) return;
     if (!loaded.files.some(({ kind }) => kind === 'file')) {
-      throw new Error('This repository contains no files to inspect.');
+      throw new Error('This repository has no archimaid.json, model/ or views/ files to inspect.');
     }
     repository = loaded;
     repositoryUrl = loaded.url;
-    repositoryPanel.setRepository(loaded);
-    repositoryPanel.setMessage('');
-    repositoryPanel.setEmpty(true);
-    showTitle(loaded.name);
+    showRepository(loaded);
   } catch (error: unknown) {
     if (!request.signal.aborted && repositoryActive && repositoryRequest === request) {
       repositoryPanel.setMessage(error instanceof Error ? error.message : 'Repository could not be loaded.', true);
@@ -966,7 +980,6 @@ function closeRepositoryInspector(): void {
   ++refreshRevision;
   select(null, false);
   repositoryActive = false;
-  repository = undefined;
   repositoryPanel.hide();
   doc = editableDoc;
   editor.setReadOnly(false);
@@ -982,6 +995,8 @@ function closeRepositoryInspector(): void {
 installImport({
   open: (next, title) => openDiagram(next, title, `Opened “${title}”`),
   expectsPaste: () => currentMode() === 'view' || isBlank(),
+  ambientRefusal: () =>
+    repositoryActive ? 'Close the Repository Inspector to open a diagram, so it does not replace yours.' : undefined,
 });
 
 const openGroups = new Set((readStored(groupsKey) ?? 'business').split(',').filter(Boolean).slice(0, 1));

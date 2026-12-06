@@ -70,7 +70,9 @@ async function openDesigner(options = {}) {
     })),
   ];
   const json = (route, data) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
+  let apiRequests = 0;
   await page.route('https://api.github.com/**', (route) => {
+    apiRequests++;
     const path = new URL(route.request().url()).pathname;
     if (path.includes('/commits/')) return json(route, { sha: revision, commit: { tree: { sha: treeRevision } } });
     if (path.endsWith(`/git/trees/${treeRevision}`)) return json(route, { tree, truncated: false });
@@ -94,7 +96,7 @@ async function openDesigner(options = {}) {
   });
   await page.goto(address);
   await page.locator('#stage [data-archimate-element="draft"]').waitFor();
-  return { context, page, errors, slowRequest, releaseSlow };
+  return { context, page, errors, slowRequest, releaseSlow, apiRequests: () => apiRequests };
 }
 
 async function openInspector(page) {
@@ -108,7 +110,7 @@ async function selectFile(page, path) {
 }
 
 test('renders repository views, shows typed properties, stays read-only and restores the local draft and undo history', async () => {
-  const { context, page, errors, slowRequest, releaseSlow } = await openDesigner({
+  const { context, page, errors, slowRequest, releaseSlow, apiRequests } = await openDesigner({
     viewport: { width: 1440, height: 1000 },
   });
   try {
@@ -119,7 +121,10 @@ test('renders repository views, shows typed properties, stays read-only and rest
     assert.equal(await page.locator('#repository-load').count(), 0);
     assert.equal(await page.locator('#repository-verified').isVisible(), true);
     await page.locator('#empty-state').waitFor();
-    assert.match(await page.locator('#empty-state').innerText(), /Select a file from the model or views folder\./u);
+    assert.match(
+      await page.locator('#empty-state').innerText(),
+      /Select a model or view file from the repository tree\./u,
+    );
     assert.equal(await page.locator('#repository-message').isVisible(), false);
     assert.equal(await page.locator('#empty-choose').isVisible(), false);
     assert.equal(await page.locator('#empty-paste').isVisible(), false);
@@ -168,7 +173,7 @@ test('renders repository views, shows typed properties, stays read-only and rest
     await page.waitForFunction(() => document.querySelectorAll('#stage [data-archimate-element]').length === 1);
     await selectFile(page, 'model/relationships.mmd');
     await page.waitForFunction(() => document.querySelectorAll('#stage [data-archimate-element]').length === 2);
-    assert.equal(await page.locator('#stage path[data-archimate-relationship]').count(), 0);
+    assert.equal(await page.locator('#stage path[data-archimate-relationship]').count(), 1);
     await selectFile(page, 'views/dynamic.mmd');
     await page.waitForFunction(() => document.querySelectorAll('#stage [data-archimate-element]').length === 1);
     await selectFile(page, 'model/notes.txt');
@@ -192,7 +197,9 @@ test('renders repository views, shows typed properties, stays read-only and rest
       route.fulfill({ contentType: 'application/json', body: JSON.stringify({ tree: [], truncated: false }) }),
     );
     await page.locator('#repository-url').fill('https://github.com/empty/architecture');
-    await page.waitForFunction(() => document.querySelector('#repository-message').textContent.includes('no files'));
+    await page.waitForFunction(() =>
+      document.querySelector('#repository-message').textContent.includes('no archimaid.json'),
+    );
     assert.equal(await page.locator('#repository-verified').isVisible(), false);
     await page.locator('#repository-url').fill('https://github.com/example/architecture/tree/feature/preview');
     await page.locator('#repository-verified').waitFor();
@@ -201,6 +208,18 @@ test('renders repository views, shows typed properties, stays read-only and rest
       await page.locator('#repository-url').inputValue(),
       'https://github.com/example/architecture/tree/feature/preview',
     );
+    const loadedRequests = apiRequests();
+    await page.locator('#repository-url').fill('https://github.com/example/architecture/tree/feature/preview/');
+    await page.locator('#repository-form').evaluate((form) => form.requestSubmit());
+    assert.equal(await page.locator('#repository-verified').isVisible(), true);
+    assert.equal(await page.locator('.repository-file[data-path="views/overview.mmd"]').isVisible(), true);
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'archimate-beta\n element businessActor pasted "Pasted"\n');
+      document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    });
+    assert.match(await page.locator('#toast-message').innerText(), /Close the Repository Inspector/u);
+    assert.equal(await page.locator('#stage [data-archimate-element="pasted"]').count(), 0);
     await page.locator('#repository-close').click();
     await page.locator('#stage [data-archimate-element="work"]').waitFor();
     assert.equal(await page.locator('#title').inputValue(), 'Local architecture draft');
@@ -210,6 +229,11 @@ test('renders repository views, shows typed properties, stays read-only and rest
     await page.locator('#undo').click();
     await page.waitForFunction(() => document.querySelectorAll('#stage [data-archimate-element]').length === 1);
     assert.equal(await page.evaluate(() => localStorage.getItem('archimaid.designer.source')), localSource);
+    await openInspector(page);
+    assert.equal(await page.locator('#repository-verified').isVisible(), true);
+    assert.equal(apiRequests(), loadedRequests, 'the repository loaded earlier is shown again without GitHub requests');
+    await page.locator('#repository-close').click();
+    await page.locator('#stage [data-archimate-element="draft"]').waitFor();
     assert.deepEqual(errors, []);
   } finally {
     releaseSlow();
@@ -227,7 +251,10 @@ test('mobile file selection reveals the canvas and existing element details', as
     await openInspector(page);
     await page.locator('#repository-files-toggle').click();
     await page.locator('#empty-state').waitFor();
-    assert.match(await page.locator('#empty-state').innerText(), /Select a file from the model or views folder\./u);
+    assert.match(
+      await page.locator('#empty-state').innerText(),
+      /Select a model or view file from the repository tree\./u,
+    );
     await page.locator('#repository-files-toggle').click();
     await selectFile(page, 'views/overview.mmd');
     const crm = page.locator('#stage [data-archimate-element="crm"]');

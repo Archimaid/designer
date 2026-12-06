@@ -1,4 +1,4 @@
-import { maxFileBytes, readImported } from './diagram-file.ts';
+import { looksLikeDiagram, maxFileBytes, readImported } from './diagram-file.ts';
 import { isTyping } from './dom.ts';
 import { showToast } from './toast.ts';
 import { ui } from './ui.ts';
@@ -7,13 +7,15 @@ export interface ImportOptions {
   readonly open: (source: string, title: string) => void;
   // A paste that is not a diagram is explained only where a paste was clearly meant as an import.
   readonly expectsPaste: () => boolean;
+  // Pastes and drops arrive without a choice in the menu; while this gives a reason, they are refused with it.
+  readonly ambientRefusal: () => string | undefined;
 }
 
 const notADiagram = 'That is not an Archimaid diagram: it needs an archimate-beta line.';
 
 // A diagram comes in four ways: the file picker, a file dropped anywhere on the page, ⌘V outside the text
 // fields, and the empty state's Paste button.
-export function installImport({ open, expectsPaste }: ImportOptions): void {
+export function installImport({ open, expectsPaste, ambientRefusal }: ImportOptions): void {
   const take = (text: string, fileName?: string): boolean => {
     const imported = readImported(text, fileName);
     if (imported.kind === 'not-a-diagram') return false;
@@ -58,6 +60,13 @@ export function installImport({ open, expectsPaste }: ImportOptions): void {
   document.addEventListener('paste', (event) => {
     if (isTyping(event.target)) return;
     const text = event.clipboardData?.getData('text/plain') ?? '';
+    const refusal = ambientRefusal();
+    if (refusal) {
+      if (!looksLikeDiagram(text)) return;
+      event.preventDefault();
+      showToast(refusal);
+      return;
+    }
     if (take(text)) {
       event.preventDefault();
       return;
@@ -65,12 +74,12 @@ export function installImport({ open, expectsPaste }: ImportOptions): void {
     if (expectsPaste() && text.trim()) showToast(notADiagram);
   });
 
-  installDropZone(takeFile);
+  installDropZone(takeFile, ambientRefusal);
 }
 
 // dragenter and dragleave fire for every child the pointer crosses, so the zone counts them to know when the
 // file has left the window.
-function installDropZone(takeFile: (file: File) => Promise<void>): void {
+function installDropZone(takeFile: (file: File) => Promise<void>, ambientRefusal: () => string | undefined): void {
   let depth = 0;
   const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
   const setShown = (shown: boolean) => ui.dropZone.classList.toggle('is-hidden', !shown);
@@ -78,7 +87,7 @@ function installDropZone(takeFile: (file: File) => Promise<void>): void {
   window.addEventListener('dragenter', (event) => {
     if (!carriesFiles(event)) return;
     depth++;
-    setShown(true);
+    setShown(ambientRefusal() === undefined);
   });
   window.addEventListener('dragleave', (event) => {
     if (!carriesFiles(event)) return;
@@ -96,6 +105,12 @@ function installDropZone(takeFile: (file: File) => Promise<void>): void {
     event.preventDefault();
     depth = 0;
     setShown(false);
+    // dragover still accepted the drop, so the browser does not open the file in place of the page.
+    const refusal = ambientRefusal();
+    if (refusal) {
+      showToast(refusal);
+      return;
+    }
     const files = [...(event.dataTransfer?.files ?? [])];
     const [file] = files;
     if (!file) return;

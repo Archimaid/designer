@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateArchiMate } from 'archimaid/language';
-import { DEFAULT_REPOSITORY_URL, isPublicRepositoryUrl, loadPublicRepository } from '../src/repository.ts';
+import { DEFAULT_REPOSITORY_URL, loadPublicRepository, publicRepositoryUrl } from '../src/repository.ts';
 
 const revision = 'a'.repeat(40);
 const treeRevision = 'b'.repeat(40);
@@ -81,9 +81,22 @@ test('loads the default branch once and pins file requests to its immutable comm
   assert.equal(repository.url, repositoryUrl);
   assert.equal(repository.revision, revision);
   assert.equal(DEFAULT_REPOSITORY_URL, 'https://github.com/Archimaid/archimaid-demo');
-  assert.equal(isPublicRepositoryUrl(repositoryUrl), true);
-  assert.equal(transport.calls.length, 3, 'model sources must remain lazy');
-  assert.ok(repository.files.some(({ path, kind }) => path === 'model' && kind === 'directory'));
+  assert.equal(publicRepositoryUrl(repositoryUrl + '.git/'), repositoryUrl);
+  assert.equal(transport.calls.length, 4, 'only the manifest is read before a file is selected');
+  assert.equal(transport.calls.at(-1), raw + 'archimaid.json');
+  assert.deepEqual(
+    repository.files.map(({ path }) => path),
+    [
+      'archimaid.json',
+      'model',
+      'model/applications.mmd',
+      'model/people.mmd',
+      'model/relationships.mmd',
+      'views',
+      'views/customer.mmd',
+      'views/dynamic.mmd',
+    ],
+  );
   const readme = await repository.openFile('README.md');
   assert.deepEqual(readme, { kind: 'text', path: 'README.md', source: modelFiles['README.md'] });
   assert.equal(transport.calls.at(-1), raw + 'README.md');
@@ -117,7 +130,7 @@ test('rejects invalid public GitHub repository and branch URLs before making a r
     'file:///tmp/model',
     'not a url',
   ]) {
-    assert.equal(isPublicRepositoryUrl(url), false);
+    assert.equal(publicRepositoryUrl(url), undefined);
     await assert.rejects(loadPublicRepository(url, { fetch: transport.fetch }), /public GitHub repository URL/u);
   }
   assert.equal(transport.calls.length, 0);
@@ -151,7 +164,7 @@ test('resolves cross-file views and retains typed custom properties', async () =
   }
 });
 
-test('model-file previews omit relationships and relationship-only files show their endpoint elements', async () => {
+test('model-file previews draw the relationships they define between their elements and the endpoints', async () => {
   const transport = fixture(modelFiles);
   const repository = await loadPublicRepository(repositoryUrl, { fetch: transport.fetch });
   const application = await repository.openFile('model/applications.mmd');
@@ -172,7 +185,10 @@ test('model-file previews omit relationships and relationship-only files show th
     relationshipModel?.elements.map(({ id }) => id),
     ['crm', 'team'],
   );
-  assert.equal(relationshipModel?.relationships.length, 0);
+  assert.deepEqual(
+    relationshipModel?.relationships.map(({ id, source, target }) => [id, source, target]),
+    [['crm_serves_team', 'crm', 'team']],
+  );
 });
 
 test('standalone diagrams render without a manifest and report source errors by file and line', async () => {
@@ -212,6 +228,49 @@ test('manifest validation rejects unsafe paths, unknown fields, missing sources,
   const brokenJson = fixture({ ...modelFiles, 'archimaid.json': '{ not JSON' });
   const repository = await loadPublicRepository(repositoryUrl, { fetch: brokenJson.fetch });
   await assert.rejects(repository.openFile('model/applications.mmd'), /Cannot parse manifest JSON/u);
+});
+
+test('the tree lists the sources a manifest selects, wherever they are', async () => {
+  const transport = fixture({
+    'archimaid.json': JSON.stringify({ version: 1, model: ['architecture/model'], views: ['architecture/views'] }),
+    'architecture/model/people.mmd': 'archimate-model-beta\n element businessActor team "Sales"\n',
+    'architecture/model/.draft.mmd': 'archimate-model-beta\n',
+    'architecture/views/team.mmd': 'archimate-view-beta\n include team\n',
+    'architecture/README.md': '# Not selected',
+    'model/stale.mmd': 'archimate-model-beta\n',
+  });
+  const repository = await loadPublicRepository(repositoryUrl, { fetch: transport.fetch });
+  assert.equal(repository.manifestProblem, undefined);
+  assert.deepEqual(
+    repository.files.map(({ path }) => path),
+    [
+      'archimaid.json',
+      'architecture',
+      'architecture/model',
+      'architecture/model/people.mmd',
+      'architecture/views',
+      'architecture/views/team.mmd',
+    ],
+  );
+  assert.equal((await repository.openFile('architecture/views/team.mmd')).kind, 'diagram');
+});
+
+test('an unreadable manifest is reported while the tree falls back to model/ and views/', async () => {
+  const transport = fixture({ ...modelFiles, 'archimaid.json': '{ not JSON' });
+  const repository = await loadPublicRepository(repositoryUrl, { fetch: transport.fetch });
+  assert.match(repository.manifestProblem ?? '', /^archimaid.json: Cannot parse manifest JSON/u);
+  assert.ok(repository.files.some(({ path }) => path === 'views/customer.mmd'));
+  await assert.rejects(repository.openFile('views/customer.mmd'), /Cannot parse manifest JSON/u);
+  assert.equal((await repository.openFile('archimaid.json')).kind, 'text');
+  const aborted = fixture(modelFiles);
+  const controller = new AbortController();
+  aborted.routes.set(raw + 'archimaid.json', () => {
+    controller.abort();
+    return new Response('{}');
+  });
+  await assert.rejects(loadPublicRepository(repositoryUrl, { fetch: aborted.fetch, signal: controller.signal }), {
+    name: 'AbortError',
+  });
 });
 
 test('model and view errors retain their original file locations', async () => {

@@ -9,7 +9,7 @@ import {
   type ArchiMateSemanticModel,
   type ArchiMateSharedModelSources,
 } from 'archimaid/language';
-import { maxFileBytes } from './diagram-file.ts';
+import { looksLikeDiagram, maxFileBytes } from './diagram-file.ts';
 
 export const DEFAULT_REPOSITORY_URL = 'https://github.com/Archimaid/archimaid-demo';
 
@@ -26,7 +26,10 @@ export interface PublicRepository {
   readonly name: string;
   readonly url: string;
   readonly revision: string;
+  /** The root manifest and what it selects as model and view sources; model/ and views/ without a manifest. */
   readonly files: readonly RepositoryEntry[];
+  /** Set when archimaid.json cannot be read. The tree falls back to model/ and views/, whose sources then fail. */
+  readonly manifestProblem?: string;
   readonly openFile: (path: string, signal?: AbortSignal) => Promise<RepositoryFile>;
 }
 
@@ -47,6 +50,8 @@ interface GitEntry extends RepositoryEntry {
 }
 
 const compare = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
+const manifestPath = 'archimaid.json';
+const defaultSelection: readonly string[] = ['model', 'views'];
 const supportedSource = /\.(?:mmd|mermaid)$/iu;
 const binaryExtension =
   /\.(?:png|jpe?g|gif|webp|avif|ico|pdf|zip|gz|tgz|bz2|7z|woff2?|ttf|otf|mp[34]|mov|ogg|wav|exe|dll|wasm)$/iu;
@@ -106,14 +111,35 @@ function repositoryAddress(input: string): { owner: string; repo: string; url: s
   return { owner, repo, ref, url: `${root}/tree/${encodedRef}` };
 }
 
-// Match locally before starting a network request while the repository URL is being typed.
-export function isPublicRepositoryUrl(input: string): boolean {
+// Match locally before starting a network request while the repository URL is being typed. Two inputs that name
+// the same repository and branch give the same URL, which is also the loaded repository's url.
+export function publicRepositoryUrl(input: string): string | undefined {
   try {
-    repositoryAddress(input);
-    return true;
+    return repositoryAddress(input).url;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+// A selected directory takes every file below it except hidden ones and node_modules, as the Node adapter does.
+function selects(selection: string, path: string): boolean {
+  if (path === selection) return true;
+  if (selection && !path.startsWith(selection + '/')) return false;
+  const relative = selection ? path.slice(selection.length + 1) : path;
+  return !relative.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
+}
+
+function listedEntries(entries: ReadonlyMap<string, GitEntry>, selection: readonly string[]): RepositoryEntry[] {
+  const listed = new Map<string, RepositoryEntry>();
+  for (const { path, kind } of entries.values()) {
+    if (kind !== 'file' || (path !== manifestPath && !selection.some((selected) => selects(selected, path)))) continue;
+    listed.set(path, { path, kind });
+    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+      const directory = path.slice(0, end);
+      listed.set(directory, { path: directory, kind: 'directory' });
+    }
+  }
+  return [...listed.values()].sort((left, right) => compare(left.path, right.path));
 }
 
 function validPath(path: string): boolean {
@@ -194,11 +220,7 @@ function sourceRoles(
       const files =
         entry?.kind === 'file'
           ? [entry]
-          : [...entries.values()].filter((item) => {
-              if (item.kind !== 'file' || (selected && !item.path.startsWith(selected + '/'))) return false;
-              const relative = selected ? item.path.slice(selected.length + 1) : item.path;
-              return !relative.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
-            });
+          : [...entries.values()].filter((item) => item.kind === 'file' && selects(selected, item.path));
       for (const file of files) {
         if (!supportedSource.test(file.path)) continue;
         const existing = roles.get(file.path);
@@ -343,9 +365,6 @@ export async function loadPublicRepository(
     }
     // Symbolic links and submodules are deliberately not followed.
   }
-  const files = [...entries.values()]
-    .sort((left, right) => compare(left.path, right.path))
-    .map(({ path, kind }): RepositoryEntry => ({ path, kind }));
   const texts = new Map<string, string>();
   const fileText = async (path: string, signal?: AbortSignal): Promise<string> => {
     signal?.throwIfAborted();
@@ -369,9 +388,9 @@ export async function loadPublicRepository(
   const sharedModel = async (signal?: AbortSignal): Promise<SharedModel> => {
     signal?.throwIfAborted();
     if (shared) return shared;
-    if (!entries.has('archimaid.json'))
+    if (!entries.has(manifestPath))
       throw new Error('This model or view needs an archimaid.json manifest at the repository root.');
-    const manifest = parseManifest(await fileText('archimaid.json', signal));
+    const manifest = parseManifest(await fileText(manifestPath, signal));
     const roles = sourceRoles(manifest, entries);
     const sources = [];
     for (const [file, kind] of roles) {
@@ -386,15 +405,29 @@ export async function loadPublicRepository(
     shared = { model: validated.model, sources: validated.sources, roles };
     return shared;
   };
+  // The tree lists what the manifest selects. A manifest that cannot be read is reported rather than failing the
+  // load, because its text and any standalone diagrams are still worth inspecting.
+  let selection = defaultSelection;
+  let manifestProblem: string | undefined;
+  if (entries.has(manifestPath)) {
+    try {
+      const manifest = parseManifest(await fileText(manifestPath, options.signal));
+      selection = [...manifest.model, ...manifest.views];
+    } catch (error: unknown) {
+      options.signal?.throwIfAborted();
+      manifestProblem = error instanceof Error ? error.message : 'archimaid.json: The manifest could not be read.';
+    }
+  }
   return {
     name: `${address.owner}/${address.repo}`,
     url: address.url,
     revision,
-    files,
+    files: listedEntries(entries, selection),
+    ...(manifestProblem !== undefined && { manifestProblem }),
     async openFile(path, signal) {
       const source = await fileText(path, signal);
       if (!supportedSource.test(path)) return { kind: 'text', path, source };
-      if (/^[ \t]*archimate-beta\b/mu.test(source)) {
+      if (looksLikeDiagram(source)) {
         const validated = validateArchiMate(source);
         const errors = modelErrors(validated.diagnostics.map((diagnostic) => ({ ...diagnostic, file: path })));
         if (errors || !validated.model) throw new Error(errors || `${path}: The diagram could not be validated.`);
@@ -415,21 +448,19 @@ export async function loadPublicRepository(
           title: resolved.model.title ?? path,
         };
       }
+      // A model file previews what it defines: its elements, its relationships and the endpoints they connect.
+      const ownRelationships = canonical.model.relationships.filter(
+        ({ id }) => canonical.sources.relationships.get(id)?.file === path,
+      );
       const ids = new Set(
         [...canonical.sources.elements].filter(([, origin]) => origin.file === path).map(([id]) => id),
       );
-      // Relationship-only model files still preview their referenced elements.
-      for (const relationship of canonical.model.relationships) {
-        if (canonical.sources.relationships.get(relationship.id)?.file === path) {
-          ids.add(relationship.source);
-          ids.add(relationship.target);
-        }
-      }
-      const model = {
-        title: path,
-        elements: canonical.model.elements.filter(({ id }) => ids.has(id)),
-        relationships: [],
-      };
+      for (const { source: from, target: to } of ownRelationships) ids.add(from).add(to);
+      const elements = canonical.model.elements.filter(({ id }) => ids.has(id));
+      const shown = new Set(elements.map(({ id }) => id));
+      // A relationship whose end is another relationship has no element to attach to in this preview.
+      const relationships = ownRelationships.filter(({ source: from, target: to }) => shown.has(from) && shown.has(to));
+      const model = { title: path, elements, relationships };
       return { kind: 'diagram', path, source: serializeArchiMate(model), title: path };
     },
   };

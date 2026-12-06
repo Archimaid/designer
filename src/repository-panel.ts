@@ -73,10 +73,7 @@ export function createRepositoryPanel(callbacks: RepositoryPanelCallbacks): Repo
   toggle.addEventListener('click', () => {
     collapseFiles(toggle.getAttribute('aria-expanded') === 'true');
   });
-  url.addEventListener('input', () => {
-    verified.hidden = true;
-    callbacks.onLoad(url.value.trim());
-  });
+  url.addEventListener('input', () => callbacks.onLoad(url.value.trim()));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (form.reportValidity()) callbacks.onLoad(url.value.trim());
@@ -137,7 +134,7 @@ export function createRepositoryPanel(callbacks: RepositoryPanelCallbacks): Repo
     show() {
       document.body.classList.add('repository-mode');
       emptyTitle.textContent = 'Select a file';
-      emptyDescription.textContent = 'Select a file from the model or views folder.';
+      emptyDescription.textContent = 'Select a model or view file from the repository tree.';
       panel.hidden = false;
       toggle.hidden = false;
       collapseFiles(false);
@@ -169,12 +166,6 @@ export function createRepositoryPanel(callbacks: RepositoryPanelCallbacks): Repo
       selected = undefined;
       const root = directory('');
       for (const entry of repository.files) {
-        const visible =
-          (entry.kind === 'file' && entry.path === 'archimaid.json') ||
-          (entry.kind === 'directory' && (entry.path === 'model' || entry.path === 'views')) ||
-          entry.path.startsWith('model/') ||
-          entry.path.startsWith('views/');
-        if (!visible) continue;
         const parts = entry.path.split('/');
         const label = parts.pop();
         if (!label) continue;
