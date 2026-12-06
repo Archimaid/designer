@@ -704,7 +704,7 @@ ui.relRetype.addEventListener('click', () => {
 
 ui.layoutAuto.addEventListener('click', () => {
   if (readLayout(doc.source) !== 'custom') return;
-  commit(setLayout(doc.source, 'architecture'), 'Auto layout · positions kept in the text');
+  commit(setLayout(doc.source, 'auto'), 'Auto layout · positions kept in the text');
 });
 ui.layoutCustom.addEventListener('click', () => {
   if (readLayout(doc.source) === 'custom') return;
