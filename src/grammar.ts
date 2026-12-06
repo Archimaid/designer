@@ -8,7 +8,6 @@ export const identifier = String.raw`[A-Za-z_]\w*(?:-\w+)*`;
 export const quotedText = String.raw`"(?:[^"\\\r\n]|\\.)*"`;
 
 export const keywords: readonly string[] = [
-  'direction',
   'layout',
   'element',
   'description',

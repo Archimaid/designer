@@ -58,8 +58,7 @@ function token(stream: StringStream, state: State): string | null {
     const layer = elementLayers.get(text);
     if (layer) return layerToken(layer);
     if (relationshipTypeNames.has(text)) return 'operator';
-    if (/^(?:TB|BT|LR|RL|architecture|framework|graph|custom|T|R|B|L|read|write|readWrite|unspecified)$/u.test(text))
-      return 'atom';
+    if (/^(?:auto|framework|custom|T|R|B|L|read|write|readWrite|unspecified)$/u.test(text)) return 'atom';
     return 'variableName';
   }
   stream.next();

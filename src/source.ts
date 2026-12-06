@@ -32,7 +32,7 @@ const reservedWords: ReadonlySet<string> = new Set([
   ...keywords,
 ]);
 
-// New elements join their own layer, and layers follow the order of the architecture layout rows.
+// New elements join their own layer, and layers follow the order of the auto layout rows.
 const layerOrder = [
   'motivation',
   'strategy',
@@ -315,10 +315,10 @@ export function setLayout(source: string, layout: ArchiMateLayout): string {
 
 export function readLayout(source: string): ArchiMateLayout {
   for (const line of lines(source)) {
-    const match = /^\s*layout\s+(architecture|framework|graph|custom)\b/u.exec(code(line));
-    if (match?.[1]) return match[1] as ArchiMateLayout;
+    const layout = /^\s*layout\s+(\S+)/u.exec(code(line))?.[1];
+    if (layout === 'auto' || layout === 'framework' || layout === 'custom') return layout;
   }
-  return 'architecture';
+  return 'auto';
 }
 
 function positionPattern(id: string): RegExp {
@@ -385,7 +385,7 @@ export function clearDiagram(source: string): string {
   if (header < 0) return source;
   const depth = depths(result);
   const settings = result.filter(
-    (line, index) => index > header && depth[index] === 0 && /^\s*(?:layout|direction)\s+\S+/u.test(code(line)),
+    (line, index) => index > header && depth[index] === 0 && /^\s*layout\s+\S+/u.test(code(line)),
   );
   // Custom layout without a positions block draws a warning, so a cleared custom diagram keeps an empty one.
   const positions = readLayout(source) === 'custom' ? emptyPositionsBlock(elementIndent(result)) : [];
