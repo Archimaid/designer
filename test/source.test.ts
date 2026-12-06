@@ -16,6 +16,7 @@ import {
   shiftPositions,
   idFromName,
   readDescription,
+  readLayout,
   removeElement,
   renameElement,
   renameId,
@@ -84,13 +85,22 @@ test('renames the name, the ID and the description without touching quoted text'
 });
 
 test('adds relationships after the others and switches the layout', () => {
-  const result = setLayout(addRelationship(base, 'billing', '..|>', 'clerk'), 'architecture');
+  const result = setLayout(addRelationship(base, 'billing', '..|>', 'clerk'), 'auto');
   assert.deepEqual(errors(result), []);
   assert.ok(result.includes('  clerk --> oms\n  billing ..|> clerk'));
-  assert.ok(result.includes('  layout architecture'));
+  assert.ok(result.includes('  layout auto'));
   assert.ok(
     setLayout('archimate-beta\n  element node n "N"', 'custom').startsWith('archimate-beta\n  layout custom\n'),
   );
+});
+
+test('reads supported layouts and defaults to auto when no layout is declared', () => {
+  assert.equal(readLayout('archimate-beta\n  element node n "N"'), 'auto');
+  for (const layout of ['auto', 'framework', 'custom'] as const) {
+    const source = `%% layout framework\narchimate-beta\n  layout ${layout} %% chosen layout\n`;
+    assert.equal(readLayout(source), layout);
+    assert.equal(readLayout(setLayout(source, 'auto')), 'auto');
+  }
 });
 
 test('removing a container removes its children and every reference', () => {
@@ -256,7 +266,11 @@ test('clearing keeps the header and the layout setting only', () => {
   assert.equal(cleared, '%% kept\narchimate-beta\n  layout custom\n\n  positions {\n  }');
   assert.deepEqual(validateArchiMate(cleared).diagnostics, []);
   assert.equal(clearDiagram(cleared), cleared);
-  assert.equal(clearDiagram('archimate-beta\n  direction LR\n  element node n "N"'), 'archimate-beta\n  direction LR');
+  for (const layout of ['auto', 'framework']) {
+    const cleared = clearDiagram(`archimate-beta\n  layout ${layout}\n  element node n "N"`);
+    assert.equal(cleared, `archimate-beta\n  layout ${layout}`);
+    assert.deepEqual(validateArchiMate(cleared).diagnostics, []);
+  }
   assert.equal(clearDiagram('not a diagram'), 'not a diagram');
 });
 
