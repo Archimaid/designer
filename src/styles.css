@@ -2597,3 +2597,349 @@ body.is-empty:not(.view-mode, .code-mode) .canvas-hint {
     animation: none !important;
   }
 }
+
+/* Repository Inspector uses the same floating frame as the palette. Its file names are navigation,
+   while the existing canvas and inspector continue to show the architecture. */
+.repository-panel {
+  left: 24px;
+  top: 92px;
+  bottom: 24px;
+  width: 328px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.repository-heading,
+.repository-source-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.repository-heading h2 {
+  margin: 0 0 5px;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+
+.repository-readonly {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.repository-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.repository-form .field {
+  width: 100%;
+}
+
+.repository-url-field {
+  position: relative;
+}
+
+.repository-form .input {
+  padding-right: 36px;
+  font: 11px var(--font-mono);
+}
+
+.repository-verified {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  display: inline-flex;
+  color: var(--ok);
+  transform: translateY(-50%);
+}
+
+.repository-message {
+  max-height: 120px;
+  margin: 0;
+  overflow: auto;
+  flex-shrink: 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.repository-message.is-error {
+  color: var(--error);
+}
+
+.repository-location {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1.5px solid var(--hairline);
+  font-size: 12px;
+}
+
+.repository-location strong {
+  overflow-wrap: anywhere;
+}
+
+.repository-revision {
+  flex: none;
+  color: var(--ink-faint);
+  font: 10px var(--font-mono);
+}
+
+.repository-tree {
+  flex: 1;
+  min-height: 0;
+  margin: -6px -6px 0;
+  padding: 2px 6px 6px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dots) transparent;
+}
+
+.repository-folder > summary,
+.repository-file {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repository-folder > summary {
+  list-style: none;
+  font-weight: 600;
+}
+
+.repository-folder > summary::-webkit-details-marker {
+  display: none;
+}
+
+.repository-folder > summary::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.repository-folder[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.repository-folder-children {
+  margin-left: 9px;
+  padding-left: 8px;
+  border-left: 1px solid var(--hairline);
+}
+
+.repository-file {
+  padding-left: 19px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.repository-folder > summary:hover,
+.repository-file:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.repository-folder > summary .icon,
+.repository-file .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--ink-faint);
+  stroke-width: 1.6;
+}
+
+.repository-folder > summary span,
+.repository-file span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.repository-file[aria-current='page'] {
+  background: #e7f2fa;
+  color: var(--ink);
+  box-shadow: inset 3px 0 0 var(--focus);
+}
+
+.repository-source {
+  left: 376px;
+  right: 24px;
+  top: 92px;
+  bottom: 92px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.repository-source-head {
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.repository-source-head h2 {
+  margin: 0;
+  font: 500 12px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.repository-source pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 20px;
+  overflow: auto;
+  background: var(--code-bg);
+  color: var(--code-ink);
+  font: 12px/1.7 var(--font-mono);
+  tab-size: 2;
+  user-select: text;
+}
+
+.repository-files-toggle {
+  display: none;
+}
+
+.inspector-properties h3 {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.property-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.property-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.property-list > div:last-child {
+  border-bottom: 0;
+}
+
+.property-list dt {
+  color: var(--ink-muted);
+}
+
+.property-list dd {
+  margin: 0;
+  font: 11px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+}
+
+body.repository-mode .palette,
+body.repository-mode .rail,
+body.repository-mode .drawer,
+body.repository-mode .drawer-resize,
+body.repository-mode .modes,
+body.repository-mode .view-tabs,
+body.repository-mode .view-edit,
+body.repository-mode #add-open,
+body.repository-mode .canvas-hint,
+body.repository-mode:not(.repository-empty) .empty-state,
+body.repository-mode .empty-actions,
+body.repository-mode #empty-examples,
+body.repository-mode [data-more='share'],
+body.repository-mode #share,
+body.repository-mode #error-open {
+  display: none !important;
+}
+
+body.repository-mode.repository-empty .empty-state {
+  display: flex;
+  left: calc(50% + 176px);
+  width: min(420px, calc(100% - 408px));
+}
+
+body.repository-mode:has(.inspector:not(.is-hidden)) .repository-source {
+  right: 348px;
+}
+
+@media (max-width: 760px) {
+  body.repository-mode.repository-empty .empty-state {
+    left: 50%;
+    top: calc(50% + 26px);
+    width: min(420px, calc(100% - 32px));
+  }
+
+  .repository-files-toggle {
+    display: inline-flex;
+    left: 12px;
+    top: 92px;
+    min-height: 38px;
+    font-size: 13px;
+  }
+
+  .repository-panel {
+    left: 12px;
+    right: 12px;
+    top: 144px;
+    bottom: 92px;
+    width: auto;
+    z-index: 7;
+  }
+
+  body.repository-files-collapsed .repository-panel {
+    display: none;
+  }
+
+  .repository-file,
+  .repository-folder > summary {
+    min-height: 40px;
+  }
+
+  .repository-source,
+  body.repository-mode:has(.inspector:not(.is-hidden)) .repository-source {
+    left: 12px;
+    right: 12px;
+    top: 144px;
+    bottom: 92px;
+  }
+
+  .repository-source pre {
+    padding: 14px;
+    font-size: 11px;
+  }
+}

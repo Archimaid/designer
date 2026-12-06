@@ -54,6 +54,8 @@ export const ui = {
   inspectorClose: byId<HTMLButtonElement>('inspector-close'),
   fieldName: byId<HTMLInputElement>('field-name'),
   fieldDescription: byId<HTMLTextAreaElement>('field-description'),
+  propertiesSection: byId('properties-section'),
+  propertiesList: byId('properties-list'),
   relationsSection: byId<HTMLDetailsElement>('relations-section'),
   relationsCount: byId('relations-count'),
   relations: byId('relations'),

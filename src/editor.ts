@@ -1,11 +1,12 @@
 import { basicSetup } from 'codemirror';
-import { Annotation, EditorState, StateEffect, StateField, type Text } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, StateEffect, StateField, type Text } from '@codemirror/state';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import type { ArchiMateDiagnostic } from 'archimaid/language';
 import { archimateSyntax } from './syntax.ts';
 
 export interface SourceEditor {
+  readonly setReadOnly: (readOnly: boolean) => void;
   readonly rewriteSource: (source: string) => void;
   readonly showDiagnostics: (diagnostics: readonly ArchiMateDiagnostic[]) => void;
   readonly revealDiagnostic: (diagnostic: ArchiMateDiagnostic) => void;
@@ -92,12 +93,14 @@ export function createSourceEditor(
   parent: HTMLElement,
   { initialSource, onChange, onCursorMove }: SourceEditorOptions,
 ): SourceEditor {
+  const readOnly = new Compartment();
   const view = new EditorView({
     parent,
     state: EditorState.create({
       doc: initialSource,
       extensions: [
         basicSetup,
+        readOnly.of([]),
         darkPanelTheme,
         lintGutter(),
         archimateSyntax,
@@ -116,6 +119,11 @@ export function createSourceEditor(
   onCursorMove?.(cursorPosition(view.state));
 
   return {
+    setReadOnly(locked) {
+      view.dispatch({
+        effects: readOnly.reconfigure([EditorState.readOnly.of(locked), EditorView.editable.of(!locked)]),
+      });
+    },
     // For a rewrite that keeps the lines in place: the cursor stays on its line and the view does not scroll.
     rewriteSource(source) {
       const { scrollTop, scrollLeft } = view.scrollDOM;

@@ -75,6 +75,13 @@ import {
 } from './source.ts';
 import { STAR_REQUEST_MS, starRequest } from './star-request.ts';
 import { readStored, writeStored } from './storage.ts';
+import {
+  DEFAULT_REPOSITORY_URL,
+  isPublicRepositoryUrl,
+  loadPublicRepository,
+  type PublicRepository,
+} from './repository.ts';
+import { createRepositoryPanel } from './repository-panel.ts';
 
 const sourceKey = 'archimaid.designer.source';
 const titleKey = 'archimaid.designer.title';
@@ -97,7 +104,15 @@ function syncSheets(): void {
   ui.scrim.hidden = !phone.matches || !(detailsOpen || !ui.addSheet.classList.contains('is-hidden'));
 }
 
-const doc = new DiagramDocument();
+const editableDoc = new DiagramDocument();
+let doc = editableDoc;
+let repositoryActive = false;
+let repository: PublicRepository | undefined;
+let repositoryUrl = DEFAULT_REPOSITORY_URL;
+let repositoryRequest: AbortController | undefined;
+let repositoryFileRequest: AbortController | undefined;
+let repositoryInputTimer: number | undefined;
+let designerState: { readonly title: string; readonly mode: Mode } | undefined;
 let lastSvg: string | undefined;
 let current: Selection = nothingSelected;
 let tool: Tool = 'select';
@@ -145,6 +160,7 @@ canvas.zoomListener = (scale) => {
 const editor = createSourceEditor(ui.editor, {
   initialSource: '',
   onChange: (text) => {
+    if (repositoryActive) return;
     doc.type(text, Date.now());
     persist();
     scheduleRefresh(textEditDelayMs);
@@ -155,6 +171,7 @@ const editor = createSourceEditor(ui.editor, {
 // Editing
 
 function commit(next: string, message?: string): void {
+  if (repositoryActive) return;
   const before = doc.source;
   const outcome = doc.commit(next);
   if (outcome === 'refused') showToast('That change would break the text, so it was not applied.');
@@ -175,14 +192,17 @@ function showReplaced(): void {
 }
 
 function undo(): void {
+  if (repositoryActive) return;
   if (doc.undo()) showReplaced();
 }
 
 function redo(): void {
+  if (repositoryActive) return;
   if (doc.redo()) showReplaced();
 }
 
 function persist(): void {
+  if (repositoryActive) return;
   showStorageState(writeStored(sourceKey, doc.source) ? 'saved' : 'blocked');
 }
 
@@ -267,6 +287,7 @@ function rename(id: string, name: string): string {
 
 // The inspector waits while the inline name field is open, so it never covers the element being named.
 function startRename(id: string): void {
+  if (repositoryActive) return;
   ui.inspector.classList.add('is-hidden');
   ui.selectionBar.classList.add('is-hidden');
   canvas.startRename(
@@ -302,6 +323,7 @@ let inspected: string | null = null;
 
 // Leaving a field, the element or the inspector writes pending edits to the text.
 function saveInspector(): void {
+  if (repositoryActive) return;
   const id = inspected;
   if (!id || !doc.model?.elements.some((element) => element.id === id)) return;
   let next = doc.source;
@@ -381,6 +403,7 @@ function reconnect(id: string, end: RelationshipEnd, element: string, side: Arch
 }
 
 function saveRelationshipInspector(): void {
+  if (repositoryActive) return;
   const relationship = selectedRelationshipModel();
   if (!relationship || ui.relInspector.classList.contains('is-hidden')) return;
   const label = ui.relLabel.value.trim();
@@ -424,6 +447,7 @@ function showInspector(): void {
 // Rendering
 
 let refreshTimer: number | undefined;
+let refreshRevision = 0;
 
 function scheduleRefresh(delay: number): void {
   clearTimeout(refreshTimer);
@@ -431,6 +455,7 @@ function scheduleRefresh(delay: number): void {
 }
 
 async function refresh(): Promise<void> {
+  const revision = ++refreshRevision;
   clearTimeout(refreshTimer);
   doc.validate();
   showStatus(editor, {
@@ -448,7 +473,7 @@ async function refresh(): Promise<void> {
     return;
   }
   const outcome = await renderDiagram(doc.source);
-  if (outcome.kind === 'superseded') return;
+  if (revision !== refreshRevision || outcome.kind === 'superseded') return;
   if (outcome.kind === 'failed') {
     ui.errorChip.hidden = false;
     ui.errorMessage.textContent = outcome.message;
@@ -456,6 +481,7 @@ async function refresh(): Promise<void> {
   }
   lastSvg = outcome.svg;
   canvas.setSvg(outcome.svg);
+  updateChrome();
   current = reconcile(current, (id) => canvas.boxes.has(id), doc.model?.relationships.length ?? 0);
   drawSelection();
   showInspector();
@@ -494,6 +520,13 @@ function selectNotation(notation: Notation): void {
 }
 
 function updateChrome(): void {
+  const exportDisabled = repositoryActive && !lastSvg;
+  ui.exportToggle.disabled = exportDisabled;
+  ui.share.disabled = exportDisabled;
+  for (const button of ui.moreMenu.querySelectorAll<HTMLButtonElement>(
+    '[data-more="svg"], [data-more="png"], [data-more="mmd"], [data-more="share"]',
+  ))
+    button.disabled = exportDisabled;
   const layout = readLayout(doc.source);
   const custom = layout === 'custom';
   pressOnly([ui.layoutAuto, ui.layoutCustom], custom ? ui.layoutCustom : ui.layoutAuto);
@@ -542,7 +575,9 @@ function fit(animate = false): void {
   const inspectorOpen = current.kind === 'element' || current.kind === 'relationship';
   canvas.fit(
     {
-      left: { view: 40, code: codeWidth() + 48, design: paletteOpen ? 408 : 100 }[currentMode()],
+      left: repositoryActive
+        ? 376
+        : { view: 40, code: codeWidth() + 48, design: paletteOpen ? 408 : 100 }[currentMode()],
       right: inspectorOpen ? 340 : 40,
       top: 96,
       bottom: 80,
@@ -559,6 +594,7 @@ function setCollapsed(collapsed: boolean): void {
 }
 
 function runExport(kind: string): void {
+  if (repositoryActive && !lastSvg) return;
   exportDiagram(kind, doc.source, lastSvg, fileBaseOf(ui.title.value))
     .then((downloaded) => {
       const ask = downloaded ? starRequest() : undefined;
@@ -731,6 +767,7 @@ for (const item of ui.exportMenu.querySelectorAll<HTMLButtonElement>('[data-expo
 }
 
 ui.share.addEventListener('click', async () => {
+  if (repositoryActive && !lastSvg) return;
   const link = await shareLink(doc.source);
   history.replaceState(null, '', link);
   const result = (await copyText(link)) ? 'Link copied' : 'Link is in the address bar';
@@ -747,6 +784,7 @@ function showTitle(title: string): void {
 }
 
 function setTitle(title: string): void {
+  if (repositoryActive) return;
   showTitle(title);
   writeStored(titleKey, title);
 }
@@ -756,6 +794,7 @@ ui.title.addEventListener('change', () => setTitle(ui.title.value));
 // Opening replaces the whole diagram in one undo step. The notification's Undo also brings the old name back,
 // as long as nothing was edited since.
 function openDiagram(next: string, title: string, message: string): void {
+  if (repositoryActive) closeRepositoryInspector();
   const previous = { source: doc.source, title: ui.title.value };
   if (next === previous.source && title === previous.title) return;
   select(null, false);
@@ -788,6 +827,158 @@ ui.exampleItems.replaceChildren(
 ui.newDiagram.addEventListener('click', () => openDiagram(blankSource, blankTitle, 'Started a new diagram'));
 createDropdown(ui.examplesToggle, ui.examplesMenu);
 ui.emptyExamples.addEventListener('click', () => ui.examplesToggle.click());
+// Repository previews have their own document and never enter the editable diagram's history or storage.
+const repositoryPanel = createRepositoryPanel({
+  onOpen: openRepositoryInspector,
+  onLoad: scheduleRepository,
+  onSelect: (path) => void openRepositoryFile(path),
+  onClose: closeRepositoryInspector,
+});
+
+function clearRepositoryPreview(): void {
+  repositoryPanel.setEmpty(false);
+  clearTimeout(refreshTimer);
+  ++refreshRevision;
+  afterRender.splice(0);
+  select(null, false);
+  doc = new DiagramDocument();
+  doc.load(blankSource);
+  doc.validate();
+  editor.rewriteSource(doc.source);
+  canvas.clear();
+  lastSvg = undefined;
+  ui.errorChip.hidden = true;
+  updateChrome();
+  updateTray();
+}
+
+function openRepositoryInspector(): void {
+  if (repositoryActive) {
+    repositoryPanel.show();
+    return;
+  }
+  saveInspector();
+  saveRelationshipInspector();
+  designerState = { title: ui.title.value, mode: currentMode() };
+  repositoryActive = true;
+  editor.setReadOnly(true);
+  ui.title.readOnly = true;
+  applyMode('view');
+  clearRepositoryPreview();
+  showTitle('Repository Inspector');
+  repositoryPanel.show();
+  void openRepository(repositoryUrl);
+}
+
+function scheduleRepository(url: string): void {
+  clearTimeout(repositoryInputTimer);
+  if (!repositoryActive) return;
+  repositoryRequest?.abort();
+  repositoryFileRequest?.abort();
+  repository = undefined;
+  repositoryPanel.setLoading(false);
+  repositoryPanel.setRepository({ name: '', revision: '', files: [] });
+  repositoryPanel.hideSource();
+  clearRepositoryPreview();
+  showTitle('Repository Inspector');
+  if (!isPublicRepositoryUrl(url)) {
+    repositoryPanel.setMessage('Enter a public GitHub repository or branch URL.');
+    return;
+  }
+  repositoryPanel.setMessage('Loading repository…');
+  repositoryInputTimer = window.setTimeout(() => void openRepository(url), 400);
+}
+
+async function openRepository(url: string): Promise<void> {
+  if (!repositoryActive) return;
+  repositoryRequest?.abort();
+  repositoryFileRequest?.abort();
+  const request = new AbortController();
+  repositoryRequest = request;
+  repository = undefined;
+  repositoryPanel.hideSource();
+  repositoryPanel.setRepository({ name: '', revision: '', files: [] });
+  repositoryPanel.setLoading(true);
+  repositoryPanel.setMessage('Loading repository…');
+  clearRepositoryPreview();
+  showTitle('Repository Inspector');
+  try {
+    const loaded = await loadPublicRepository(url, { signal: request.signal });
+    if (request.signal.aborted || !repositoryActive || repositoryRequest !== request) return;
+    if (!loaded.files.some(({ kind }) => kind === 'file')) {
+      throw new Error('This repository contains no files to inspect.');
+    }
+    repository = loaded;
+    repositoryUrl = loaded.url;
+    repositoryPanel.setRepository(loaded);
+    repositoryPanel.setMessage('');
+    repositoryPanel.setEmpty(true);
+    showTitle(loaded.name);
+  } catch (error: unknown) {
+    if (!request.signal.aborted && repositoryActive && repositoryRequest === request) {
+      repositoryPanel.setMessage(error instanceof Error ? error.message : 'Repository could not be loaded.', true);
+    }
+  } finally {
+    if (repositoryRequest === request) repositoryPanel.setLoading(false);
+  }
+}
+
+async function openRepositoryFile(path: string): Promise<void> {
+  const loaded = repository;
+  if (!repositoryActive || !loaded) return;
+  repositoryFileRequest?.abort();
+  const request = new AbortController();
+  repositoryFileRequest = request;
+  repositoryPanel.select(path);
+  repositoryPanel.hideSource();
+  repositoryPanel.setMessage(`Loading ${path}…`);
+  clearRepositoryPreview();
+  showTitle(path);
+  try {
+    const file = await loaded.openFile(path, request.signal);
+    if (request.signal.aborted || !repositoryActive || repositoryFileRequest !== request) return;
+    if (file.kind === 'text') {
+      repositoryPanel.showSource(path, file.source);
+      repositoryPanel.setMessage(path);
+      return;
+    }
+    doc.load(file.source);
+    editor.rewriteSource(file.source);
+    showTitle(file.title);
+    await refresh();
+    if (request.signal.aborted || !repositoryActive || repositoryFileRequest !== request) return;
+    fit(true);
+    repositoryPanel.setMessage(path);
+  } catch (error: unknown) {
+    if (!request.signal.aborted && repositoryActive && repositoryFileRequest === request) {
+      repositoryPanel.setEmpty(true);
+      repositoryPanel.setMessage(error instanceof Error ? error.message : `Could not open ${path}.`, true);
+    }
+  }
+}
+
+function closeRepositoryInspector(): void {
+  if (!repositoryActive) return;
+  clearTimeout(repositoryInputTimer);
+  repositoryRequest?.abort();
+  repositoryFileRequest?.abort();
+  clearTimeout(refreshTimer);
+  ++refreshRevision;
+  select(null, false);
+  repositoryActive = false;
+  repository = undefined;
+  repositoryPanel.hide();
+  doc = editableDoc;
+  editor.setReadOnly(false);
+  ui.title.readOnly = false;
+  showTitle(designerState?.title ?? blankTitle);
+  editor.rewriteSource(doc.source);
+  applyMode(designerState?.mode ?? 'design');
+  designerState = undefined;
+  afterRender.push(() => fit(true));
+  void refresh();
+}
+
 installImport({
   open: (next, title) => openDiagram(next, title, `Opened “${title}”`),
   expectsPaste: () => currentMode() === 'view' || isBlank(),
@@ -866,6 +1057,7 @@ function applyMode(next: Mode): void {
 }
 
 function switchMode(next: Mode): void {
+  if (repositoryActive && next !== 'view') return;
   if (currentMode() === next) return;
   applyMode(next);
   fit(true);
